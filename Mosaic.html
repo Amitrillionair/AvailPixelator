@@ -1,0 +1,501 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mosaic</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 16px; }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    canvas { border: 1px solid #ccc; max-width: 100%; height: auto; image-rendering: pixelated; }
+    label { display: inline-flex; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+  <h3>AE Mosaic (Image)</h3>
+  <div class="row">
+    <input id="file" type="file" accept="image/*" />
+    <label>Block size:
+      <input id="block" type="range" min="2" max="200" value="20" />
+      <span id="blockVal">20</span> px
+    </label>
+    <label>
+      <input id="groupColors" type="checkbox" checked />
+      Group colours
+    </label>
+    <label>
+      <input id="showGrid" type="checkbox" />
+      Grid
+    </label>
+    <label>
+      Grid colour:
+      <input id="gridColor" type="color" value="#000000" />
+    </label>
+    <label>
+      Grid opacity:
+      <input id="gridOpacity" type="range" min="0" max="100" value="50" />
+    </label>
+    <label>
+      Grid thickness:
+      <input id="gridThickness" type="number" min="0.5" max="10" step="0.5" value="1" />
+    </label>
+    <button id="export">Export PNG</button>
+    <button id="exportSvg">Export SVG</button>
+  </div>
+  <p id="meta"></p>
+  <canvas id="out"></canvas>
+
+  <script>
+    const file = document.getElementById("file");
+    const block = document.getElementById("block");
+    const blockVal = document.getElementById("blockVal");
+    const groupColors = document.getElementById("groupColors");
+    const showGrid = document.getElementById("showGrid");
+    const gridColorInput = document.getElementById("gridColor");
+    const gridOpacityInput = document.getElementById("gridOpacity");
+    const gridThicknessInput = document.getElementById("gridThickness");
+    const exportBtn = document.getElementById("export");
+    const exportSvgBtn = document.getElementById("exportSvg");
+    const meta = document.getElementById("meta");
+    const out = document.getElementById("out");
+    const ctx = out.getContext("2d");
+
+    const off = document.createElement("canvas");
+    const offCtx = off.getContext("2d");
+    const gridCanvas = document.createElement("canvas");
+    const gridCtx = gridCanvas.getContext("2d");
+    const gridMaskCanvas = document.createElement("canvas");
+    const gridMaskCtx = gridMaskCanvas.getContext("2d");
+
+    let img = null;
+
+    function rgbaToSvgFill(r, g, b, a) {
+      if (a === 255) return { fill: `rgb(${r},${g},${b})`, opacity: null };
+      return { fill: `rgb(${r},${g},${b})`, opacity: (a / 255).toFixed(3) };
+    }
+
+    const HUE_TOL = 10;      // degrees
+    const VALUE_TOL = 0.08;  // value (0..1) in HSV space
+
+    function hexToRgb(hex) {
+      const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+      if (!m) return { r: 0, g: 0, b: 0 };
+      return {
+        r: parseInt(m[1], 16),
+        g: parseInt(m[2], 16),
+        b: parseInt(m[3], 16),
+      };
+    }
+
+    function rgbToHsv(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const d = max - min;
+
+      let h = 0;
+      if (d !== 0) {
+        if (max === r) h = ((g - b) / d) % 6;
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h *= 60;
+        if (h < 0) h += 360;
+      }
+
+      const v = max;
+      const s = max === 0 ? 0 : d / max;
+      return { h, s, v };
+    }
+
+    function hueDiff(h1, h2) {
+      let d = Math.abs(h1 - h2);
+      if (d > 180) d = 360 - d;
+      return d;
+    }
+
+    function exportPixelGridToSvg(gridCtx, gridW, gridH, blockSize, groupColorsEnabled, gridOptions) {
+      const imageData = gridCtx.getImageData(0, 0, gridW, gridH);
+      const data = imageData.data;
+
+      const W = gridW * blockSize;
+      const H = gridH * blockSize;
+
+      const parts = [];
+      const pixelParts = [];
+      const maskParts = [];
+      parts.push(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">`
+      );
+
+      const visited = new Uint8Array(gridW * gridH);
+      const indexOf = (x, y) => y * gridW + x;
+
+      for (let y = 0; y < gridH; y++) {
+        for (let x = 0; x < gridW; x++) {
+          const idx = indexOf(x, y);
+          if (visited[idx]) continue;
+
+          const i4 = idx * 4;
+          const r = data[i4], g = data[i4 + 1], b = data[i4 + 2], a = data[i4 + 3];
+
+          // Treat fully transparent pixels as empty
+          if (a === 0) {
+            visited[idx] = 1;
+            continue;
+          }
+
+          // Flood fill: collect all connected pixels.
+          // If grouping is enabled, we use HSV tolerance; otherwise, exact RGBA match.
+          const baseHsv = groupColorsEnabled ? rgbToHsv(r, g, b) : null;
+          const region = [];
+          const stack = [[x, y]];
+          visited[idx] = 1;
+
+          let sumR = 0, sumG = 0, sumB = 0, sumA = 0;
+          let count = 0;
+
+          while (stack.length) {
+            const [cx, cy] = stack.pop();
+            const cIdx = indexOf(cx, cy);
+            const k4 = cIdx * 4;
+            const cr = data[k4], cg = data[k4 + 1], cb = data[k4 + 2], ca = data[k4 + 3];
+
+            region.push([cx, cy]);
+            sumR += cr; sumG += cg; sumB += cb; sumA += ca; count++;
+
+            const neighbors = [
+              [cx - 1, cy],
+              [cx + 1, cy],
+              [cx, cy - 1],
+              [cx, cy + 1],
+            ];
+
+            for (const [nx, ny] of neighbors) {
+              if (nx < 0 || nx >= gridW || ny < 0 || ny >= gridH) continue;
+              const nIdx = indexOf(nx, ny);
+              if (visited[nIdx]) continue;
+
+              const j4 = nIdx * 4;
+              const nr = data[j4], ng = data[j4 + 1], nb = data[j4 + 2], na = data[j4 + 3];
+              if (na === 0) continue;
+
+              let accept = false;
+              if (groupColorsEnabled) {
+                const hsv = rgbToHsv(nr, ng, nb);
+                if (
+                  hueDiff(hsv.h, baseHsv.h) <= HUE_TOL &&
+                  Math.abs(hsv.v - baseHsv.v) <= VALUE_TOL
+                ) {
+                  accept = true;
+                }
+              } else {
+                if (nr === r && ng === g && nb === b && na === a) {
+                  accept = true;
+                }
+              }
+
+              if (accept) {
+                visited[nIdx] = 1;
+                stack.push([nx, ny]);
+              }
+            }
+          }
+
+          // Build a polygonal outline for this region from its pixels
+          const cellSet = new Set();
+          for (const [px, py] of region) {
+            cellSet.add(`${px},${py}`);
+          }
+
+          const adj = new Map();
+          const addEdge = (x1, y1, x2, y2) => {
+            const p = `${x1},${y1}`;
+            const q = `${x2},${y2}`;
+            if (!adj.has(p)) adj.set(p, []);
+            if (!adj.has(q)) adj.set(q, []);
+            adj.get(p).push(q);
+            adj.get(q).push(p);
+          };
+
+          for (const [px, py] of region) {
+            // Each pixel is the unit square [px, px+1] × [py, py+1] in grid coords.
+            // For each side, if there is no same-colour neighbor, that side is on the boundary.
+
+            // Top edge
+            if (!cellSet.has(`${px},${py - 1}`)) {
+              addEdge(px, py, px + 1, py);
+            }
+            // Bottom edge
+            if (!cellSet.has(`${px},${py + 1}`)) {
+              addEdge(px, py + 1, px + 1, py + 1);
+            }
+            // Left edge
+            if (!cellSet.has(`${px - 1},${py}`)) {
+              addEdge(px, py, px, py + 1);
+            }
+            // Right edge
+            if (!cellSet.has(`${px + 1},${py}`)) {
+              addEdge(px + 1, py, px + 1, py + 1);
+            }
+          }
+
+          const usedEdges = new Set();
+          let pathData = "";
+
+          const edgeKey = (aKey, bKey) =>
+            aKey < bKey ? `${aKey}|${bKey}` : `${bKey}|${aKey}`;
+
+          for (const [startKey, neighbors] of adj.entries()) {
+            for (const nextKey of neighbors) {
+              const eKey = edgeKey(startKey, nextKey);
+              if (usedEdges.has(eKey)) continue;
+
+              const pathKeys = [];
+              let current = startKey;
+              let prev = null;
+
+              while (true) {
+                pathKeys.push(current);
+                const nbrs = adj.get(current) || [];
+                let foundNext = null;
+
+                for (const candidate of nbrs) {
+                  const ek = edgeKey(current, candidate);
+                  if (usedEdges.has(ek)) continue;
+
+                  // Try not to immediately go back along the edge we just came from,
+                  // unless it's the only remaining option.
+                  if (prev && candidate === prev && nbrs.length > 1) {
+                    continue;
+                  }
+
+                  usedEdges.add(ek);
+                  foundNext = candidate;
+                  break;
+                }
+
+                if (!foundNext) break;
+                prev = current;
+                current = foundNext;
+
+                if (current === startKey) {
+                  break;
+                }
+              }
+
+              if (pathKeys.length > 1) {
+                const [sx, sy] = startKey.split(",").map(Number);
+                pathData += `M ${sx * blockSize} ${sy * blockSize} `;
+                for (let k = 1; k < pathKeys.length; k++) {
+                  const [gx, gy] = pathKeys[k].split(",").map(Number);
+                  pathData += `L ${gx * blockSize} ${gy * blockSize} `;
+                }
+                pathData += "Z ";
+              }
+            }
+          }
+
+          const avgR = count ? Math.round(sumR / count) : r;
+          const avgG = count ? Math.round(sumG / count) : g;
+          const avgB = count ? Math.round(sumB / count) : b;
+          const avgA = count ? Math.round(sumA / count) : a;
+
+          const trimmedPath = pathData.trim();
+          if (trimmedPath) {
+            maskParts.push(`<path d="${trimmedPath}" fill="white" fill-rule="evenodd"/>`);
+
+            const { fill, opacity } = rgbaToSvgFill(avgR, avgG, avgB, avgA);
+            const attrs = opacity
+              ? `fill="${fill}" fill-opacity="${opacity}" fill-rule="evenodd"`
+              : `fill="${fill}" fill-rule="evenodd"`;
+
+            pixelParts.push(`<path d="${trimmedPath}" ${attrs}/>`);
+          }
+        }
+      }
+
+      if (gridOptions?.enabled) {
+        parts.push(`<defs>`);
+        parts.push(`<mask id="gridMask" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}">`);
+        parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="black"/>`);
+        parts.push(...maskParts);
+        parts.push(`</mask>`);
+        parts.push(`</defs>`);
+      }
+
+      parts.push(...pixelParts);
+
+      if (gridOptions?.enabled) {
+        const gridColor = gridOptions.color || "#000000";
+        const { r, g, b } = hexToRgb(gridColor);
+        const strokeOpacity = typeof gridOptions.opacity === "number" ? gridOptions.opacity : 1;
+        const thickness = typeof gridOptions.thickness === "number" ? gridOptions.thickness : 1;
+
+        let gridPath = "";
+        for (let xi = 0; xi <= gridW; xi++) {
+          const x = xi * blockSize;
+          gridPath += `M ${x} 0 L ${x} ${H} `;
+        }
+        for (let yi = 0; yi <= gridH; yi++) {
+          const y = yi * blockSize;
+          gridPath += `M 0 ${y} L ${W} ${y} `;
+        }
+
+        const gridAttrs = [
+          `stroke="rgb(${r},${g},${b})"`,
+          `stroke-width="${thickness}"`,
+          strokeOpacity < 1 ? `stroke-opacity="${strokeOpacity}"` : null,
+          `fill="none"`,
+        ].filter(Boolean).join(" ");
+
+        if (gridPath.trim()) {
+          parts.push(`<g mask="url(#gridMask)">`);
+          parts.push(`<path d="${gridPath.trim()}" ${gridAttrs}/>`);
+          parts.push(`</g>`);
+        }
+      }
+
+      parts.push(`</svg>`);
+      return parts.join("\n");
+    }
+
+    function render() {
+      if (!img) return;
+      const b = Number(block.value);
+      blockVal.textContent = b;
+
+      const w = img.naturalWidth, h = img.naturalHeight;
+      out.width = w; out.height = h;
+
+      const gridW = Math.max(1, Math.floor(w / b));
+      const gridH = Math.max(1, Math.floor(h / b));
+
+      off.width = gridW; off.height = gridH;
+
+      // Critical: no smoothing => hard blocks
+      offCtx.imageSmoothingEnabled = false;
+      ctx.imageSmoothingEnabled = false;
+
+      // Downsample into small grid
+      offCtx.clearRect(0, 0, gridW, gridH);
+      offCtx.drawImage(img, 0, 0, gridW, gridH);
+
+      // Upsample back to full size (nearest neighbor)
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(off, 0, 0, gridW, gridH, 0, 0, w, h);
+
+      if (showGrid.checked) {
+        gridCanvas.width = w;
+        gridCanvas.height = h;
+        gridCtx.clearRect(0, 0, w, h);
+        gridCtx.imageSmoothingEnabled = false;
+
+        const blockW = w / gridW;
+        const blockH = h / gridH;
+        const thickness = parseFloat(gridThicknessInput.value) || 1;
+        const opacity = Math.max(0, Math.min(1, Number(gridOpacityInput.value) / 100));
+        const { r, g, b: gb } = hexToRgb(gridColorInput.value || "#000000");
+
+        gridCtx.strokeStyle = `rgba(${r},${g},${gb},${opacity})`;
+        gridCtx.lineWidth = thickness;
+        gridCtx.lineCap = "butt";
+        gridCtx.lineJoin = "miter";
+        gridCtx.beginPath();
+
+        for (let xi = 0; xi <= gridW; xi++) {
+          const x = Math.min(w, xi * blockW);
+          gridCtx.moveTo(x, 0);
+          gridCtx.lineTo(x, h);
+        }
+
+        for (let yi = 0; yi <= gridH; yi++) {
+          const y = Math.min(h, yi * blockH);
+          gridCtx.moveTo(0, y);
+          gridCtx.lineTo(w, y);
+        }
+
+        gridCtx.stroke();
+
+        const offData = offCtx.getImageData(0, 0, gridW, gridH).data;
+        gridMaskCanvas.width = gridW;
+        gridMaskCanvas.height = gridH;
+
+        const maskImage = gridMaskCtx.createImageData(gridW, gridH);
+        const maskData = maskImage.data;
+        for (let i = 0; i < offData.length; i += 4) {
+          if (offData[i + 3] > 0) {
+            maskData[i] = 255;
+            maskData[i + 1] = 255;
+            maskData[i + 2] = 255;
+            maskData[i + 3] = 255;
+          }
+        }
+        gridMaskCtx.putImageData(maskImage, 0, 0);
+
+        gridCtx.globalCompositeOperation = "destination-in";
+        gridCtx.drawImage(gridMaskCanvas, 0, 0, gridW, gridH, 0, 0, w, h);
+        gridCtx.globalCompositeOperation = "source-over";
+
+        ctx.drawImage(gridCanvas, 0, 0);
+      }
+
+      meta.textContent = `Source: ${w}×${h} | Grid: ${gridW}×${gridH}`;
+    }
+
+    file.addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const url = URL.createObjectURL(f);
+      img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); render(); };
+      img.src = url;
+    });
+
+    block.addEventListener("input", render);
+    showGrid.addEventListener("change", render);
+    gridColorInput.addEventListener("input", render);
+    gridOpacityInput.addEventListener("input", render);
+    gridThicknessInput.addEventListener("input", render);
+    gridThicknessInput.addEventListener("change", render);
+
+    exportBtn.addEventListener("click", () => {
+      if (!img) return;
+      const a = document.createElement("a");
+      a.download = "mosaic.png";
+      a.href = out.toDataURL("image/png");
+      a.click();
+    });
+
+    exportSvgBtn.addEventListener("click", () => {
+      if (!img) return;
+      const b = Number(block.value);
+      const gridW = off.width;
+      const gridH = off.height;
+      if (!gridW || !gridH) return;
+
+      const gridOptions = {
+        enabled: showGrid.checked,
+        color: gridColorInput.value || "#000000",
+        opacity: Math.max(0, Math.min(1, Number(gridOpacityInput.value) / 100)),
+        thickness: parseFloat(gridThicknessInput.value) || 1,
+      };
+
+      const svg = exportPixelGridToSvg(
+        offCtx,
+        gridW,
+        gridH,
+        b,
+        groupColors.checked,
+        gridOptions
+      );
+      const blob = new Blob([svg], { type: "image/svg+xml" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.download = "mosaic.svg";
+      a.href = url;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
