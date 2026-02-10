@@ -5,47 +5,435 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Mosaic</title>
   <style>
-    body { font-family: system-ui, sans-serif; padding: 16px; }
-    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-    canvas { border: 1px solid #ccc; max-width: 100%; height: auto; image-rendering: pixelated; }
-    label { display: inline-flex; gap: 8px; align-items: center; }
+    :root {
+      font-family: "Inter", system-ui, sans-serif;
+      color: #111;
+      background-color: #f4f4f6;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 24px;
+      background: linear-gradient(135deg, #f4f4f6, #ecf0ff);
+      min-height: 100vh;
+    }
+
+    .app-shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 20px;
+      padding: 28px 32px 40px;
+      box-shadow: 0 25px 70px rgba(15, 28, 45, 0.12);
+    }
+
+    h3 {
+      margin-top: 0;
+      font-size: 1.75rem;
+      letter-spacing: -0.01em;
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .settings-btn {
+      border: 1px solid #dcdff0;
+      border-radius: 999px;
+      padding: 8px 16px;
+      background: #fff;
+      color: #27304f;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.9rem;
+      box-shadow: 0 5px 20px rgba(30, 40, 80, 0.08);
+    }
+
+    .settings-btn svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 0;
+    }
+
+    .tab {
+      border: none;
+      background: #f2f4ff;
+      color: #475467;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .tab.active {
+      background: #11172b;
+      color: #fff;
+      box-shadow: 0 10px 25px rgba(17, 23, 43, 0.25);
+    }
+
+    .tab-panel {
+      display: none;
+      border: 1px solid #e4e6ef;
+      border-radius: 16px;
+      padding: 24px;
+      margin-top: 8px;
+      background: #fbfbfe;
+    }
+
+    .tab-panel.active { display: block; }
+
+    .row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .control-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .control-group {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .control-group.vertical {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .control-label {
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: #3c3f50;
+    }
+
+    textarea,input,select,button {
+      font-family: inherit;
+    }
+
+    textarea,
+    input[type="text"],
+    input[type="number"],
+    select {
+      border-radius: 10px;
+      border: 1px solid #d7dbe7;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      width: 100%;
+      background: #fff;
+    }
+
+    textarea { resize: vertical; min-height: 120px; }
+
+    button.primary {
+      background: #11172b;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 22px;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+
+    button.primary:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    button.primary:not(:disabled):hover {
+      transform: translateY(-1px);
+      box-shadow: 0 12px 24px rgba(17, 23, 43, 0.2);
+    }
+
+    canvas {
+      border: 1px solid #d9dce8;
+      max-width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    label { display: inline-flex; gap: 8px; align-items: center; font-size: 0.95rem; }
+
+    .generated-section {
+      margin-top: 28px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .section-header h4 {
+      margin: 0;
+      font-size: 1.1rem;
+    }
+
+    .muted { color: #6b6f80; font-size: 0.92rem; }
+
+    .generated-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+    }
+
+    .generated-card {
+      border: 1px solid #e4e7f2;
+      border-radius: 14px;
+      background: #fff;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 10px 30px rgba(15, 28, 45, 0.06);
+    }
+
+    .generated-card img {
+      width: 100%;
+      height: 140px;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid #f0f1fa;
+      background: #f8f8ff;
+    }
+
+    .generated-card__meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .use-generated {
+      border: none;
+      background: #11172b;
+      color: #fff;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    .status-text { min-height: 1.2em; }
+
+    @media (max-width: 720px) {
+      .tab-panel { padding: 18px; }
+      .app-shell { padding: 20px; }
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 14, 28, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+
+    .modal-backdrop.active { display: flex; }
+
+    .modal-card {
+      background: #fff;
+      border-radius: 18px;
+      padding: 28px;
+      width: min(420px, 100%);
+      box-shadow: 0 25px 60px rgba(6, 16, 38, 0.35);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .modal-card h4 { margin: 0; font-size: 1.2rem; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+    .ghost-btn {
+      border: 1px solid #d7dbe7;
+      background: transparent;
+      border-radius: 10px;
+      padding: 10px 18px;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+
+    .inline-hint { font-size: 0.85rem; color: #6a6f85; }
   </style>
 </head>
 <body>
-  <h3>AE Mosaic (Image)</h3>
-  <div class="row">
-    <input id="file" type="file" accept="image/*" />
-    <label>Block size:
-      <input id="block" type="range" min="2" max="200" value="20" />
-      <span id="blockVal">20</span> px
-    </label>
-    <label>
-      <input id="groupColors" type="checkbox" checked />
-      Group colours
-    </label>
-    <label>
-      <input id="showGrid" type="checkbox" />
-      Grid
-    </label>
-    <label>
-      Grid colour:
-      <input id="gridColor" type="color" value="#000000" />
-    </label>
-    <label>
-      Grid opacity:
-      <input id="gridOpacity" type="range" min="0" max="100" value="50" />
-    </label>
-    <label>
-      Grid thickness:
-      <input id="gridThickness" type="number" min="0.5" max="10" step="0.5" value="1" />
-    </label>
-    <button id="export">Export PNG</button>
-    <button id="exportSvg">Export SVG</button>
+  <main class="app-shell">
+    <div class="top-bar">
+      <div>
+        <h3>AE Mosaic Studio</h3>
+        <div class="tabs">
+          <button class="tab active" data-tab="generate">Generate</button>
+          <button class="tab" data-tab="pixelate">Pixelate</button>
+        </div>
+      </div>
+      <button id="openSettings" class="settings-btn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c0 .31.11.61.31.85.2.24.47.4.77.45H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+        </svg>
+        Settings
+      </button>
+    </div>
+
+    <section id="generateTab" class="tab-panel active">
+      <div class="control-stack">
+        <label class="control-group vertical">
+          <span class="control-label">Prompt</span>
+          <textarea id="promptInput" placeholder="Describe the scene you want to create"></textarea>
+        </label>
+        <label class="control-group vertical">
+          <span class="control-label">Reference images (optional)</span>
+          <input id="referenceImages" type="file" accept="image/*" multiple />
+        </label>
+        <div class="row">
+          <label class="control-group">
+            <span class="control-label">Image size</span>
+            <select id="imageSize">
+              <option value="1:1">Square (1:1)</option>
+              <option value="4:3">Classic (4:3)</option>
+              <option value="3:4">Portrait (3:4)</option>
+              <option value="16:9">Widescreen (16:9)</option>
+            </select>
+          </label>
+          <label class="control-group">
+            <span class="control-label">Resolution</span>
+            <select id="imageResolution">
+              <option value="1K">1K</option>
+              <option value="2K">2K</option>
+              <option value="4K">4K</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <button id="pickOutputFolder" class="ghost-btn" type="button">Choose output folder</button>
+          <span id="outputFolderStatus" class="muted">No output folder selected</span>
+        </div>
+        <div class="row">
+          <button id="generateBtn" class="primary">Generate image</button>
+          <span id="generateStatus" class="muted status-text"></span>
+        </div>
+      </div>
+
+      <section class="generated-section">
+        <div class="section-header">
+          <h4>Recently generated</h4>
+          <span class="muted">Select any card to reuse inside Pixelate</span>
+        </div>
+        <div id="generatedGallery" class="generated-grid"></div>
+      </section>
+    </section>
+
+    <section id="pixelateTab" class="tab-panel">
+      <div class="row">
+        <input id="file" type="file" accept="image/*" />
+        <label>Block size:
+          <input id="block" type="range" min="2" max="200" value="20" />
+          <span id="blockVal">20</span> px
+        </label>
+        <label>
+          <input id="groupColors" type="checkbox" checked />
+          Group colours
+        </label>
+        <label>
+          <input id="showGrid" type="checkbox" />
+          Grid
+        </label>
+        <label>
+          Grid colour:
+          <input id="gridColor" type="color" value="#000000" />
+        </label>
+        <label>
+          Grid opacity:
+            <input id="gridOpacity" type="range" min="0" max="100" value="50" />
+        </label>
+        <label>
+          Grid thickness:
+          <input id="gridThickness" type="number" min="0.5" max="10" step="0.5" value="1" />
+        </label>
+        <button id="export">Export PNG</button>
+        <button id="exportSvg">Export SVG</button>
+      </div>
+      <p id="meta" class="muted"></p>
+      <canvas id="out"></canvas>
+
+      <section class="generated-section">
+        <div class="section-header">
+          <h4>Generated images</h4>
+          <span class="muted">Click “Use” to load into the pixelator</span>
+        </div>
+        <div id="pixelateGallery" class="generated-grid"></div>
+      </section>
+    </section>
+  </main>
+
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-card">
+      <h4>OpenRouter API</h4>
+      <label class="control-group vertical">
+        <span class="control-label">API key</span>
+        <input id="apiKeyInput" type="password" placeholder="sk-or-..." autocomplete="off" />
+      </label>
+      <p class="inline-hint">Keys are used only for this session and are not stored.</p>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" id="cancelSettings">Cancel</button>
+        <button type="button" class="primary" id="saveSettings">Save</button>
+      </div>
+    </div>
   </div>
-  <p id="meta"></p>
-  <canvas id="out"></canvas>
 
   <script>
+    // Tab + generate UI
+    const tabs = document.querySelectorAll(".tab");
+    const tabPanels = {
+      generate: document.getElementById("generateTab"),
+      pixelate: document.getElementById("pixelateTab"),
+    };
+    const promptInput = document.getElementById("promptInput");
+    const referenceImages = document.getElementById("referenceImages");
+    const imageSize = document.getElementById("imageSize");
+    const imageResolution = document.getElementById("imageResolution");
+    const generateBtn = document.getElementById("generateBtn");
+    const generateStatus = document.getElementById("generateStatus");
+    const pickOutputFolderBtn = document.getElementById("pickOutputFolder");
+    const outputFolderStatus = document.getElementById("outputFolderStatus");
+    const generatedGallery = document.getElementById("generatedGallery");
+    const pixelateGallery = document.getElementById("pixelateGallery");
+    const openSettingsBtn = document.getElementById("openSettings");
+    const settingsModal = document.getElementById("settingsModal");
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    const saveSettingsBtn = document.getElementById("saveSettings");
+    const cancelSettingsBtn = document.getElementById("cancelSettings");
+
+    // Pixelate controls
     const file = document.getElementById("file");
     const block = document.getElementById("block");
     const blockVal = document.getElementById("blockVal");
@@ -68,6 +456,13 @@
     const gridMaskCtx = gridMaskCanvas.getContext("2d");
 
     let img = null;
+    let generatedId = 0;
+    const generatedImages = [];
+    let openRouterKey = "";
+    let outputDirHandle = null;
+    const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+    const OPENROUTER_MODEL = "google/gemini-3-pro-image-preview";
+    const APP_TITLE = "AE Mosaic Studio";
 
     function rgbaToSvgFill(r, g, b, a) {
       if (a === 255) return { fill: `rgb(${r},${g},${b})`, opacity: null };
@@ -446,9 +841,7 @@
       const f = e.target.files?.[0];
       if (!f) return;
       const url = URL.createObjectURL(f);
-      img = new Image();
-      img.onload = () => { URL.revokeObjectURL(url); render(); };
-      img.src = url;
+      loadImageFromSource(url, true);
     });
 
     block.addEventListener("input", render);
@@ -496,6 +889,351 @@
       a.click();
       URL.revokeObjectURL(url);
     });
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => setActiveTab(tab.dataset.tab));
+    });
+
+    function setActiveTab(name) {
+      tabs.forEach((tab) => {
+        tab.classList.toggle("active", tab.dataset.tab === name);
+      });
+      Object.entries(tabPanels).forEach(([key, panel]) => {
+        panel.classList.toggle("active", key === name);
+      });
+    }
+
+    generateBtn.addEventListener("click", async () => {
+      const prompt = promptInput.value.trim();
+      if (!prompt) {
+        generateStatus.textContent = "Enter a prompt to generate.";
+        return;
+      }
+
+      const size = imageSize.value;
+      const resolution = imageResolution.value;
+      const referenceFiles = Array.from(referenceImages.files || []);
+      const refCount = referenceFiles.length;
+
+      generateBtn.disabled = true;
+      generateStatus.textContent = "Generating via OpenRouter…";
+
+      if (!openRouterKey) {
+        generateStatus.textContent = "Add your OpenRouter API key in Settings.";
+        generateBtn.disabled = false;
+        openSettings();
+        return;
+      }
+
+      try {
+        const results = await requestOpenRouterImages({
+          prompt,
+          size,
+          resolution,
+          referenceFiles,
+        });
+
+        if (!results.length) {
+          throw new Error("OpenRouter returned no images.");
+        }
+
+        results.forEach((src) => {
+          const newEntry = {
+            id: ++generatedId,
+            src,
+            prompt,
+            size,
+            resolution,
+            references: refCount,
+            createdAt: new Date(),
+          };
+          generatedImages.unshift(newEntry);
+        });
+        renderGeneratedGalleries();
+        let saveMessage = "";
+        if (outputDirHandle) {
+          generateStatus.textContent = "Saving to folder…";
+          try {
+            await saveGeneratedImagesToFolder(results);
+            saveMessage = ` Saved to ${outputDirHandle.name}.`;
+          } catch (saveErr) {
+            console.error(saveErr);
+            saveMessage = " Could not save to the selected folder.";
+          }
+        }
+        generateStatus.textContent = `Generated ${results.length} image${results.length > 1 ? "s" : ""}.${saveMessage}`;
+      } catch (err) {
+        console.error(err);
+        generateStatus.textContent = err?.message || "Failed to generate image.";
+      } finally {
+        generateBtn.disabled = false;
+      }
+    });
+
+    pickOutputFolderBtn.addEventListener("click", async () => {
+      if (!window.showDirectoryPicker) {
+        outputFolderStatus.textContent = "Folder saving not supported in this browser.";
+        return;
+      }
+      try {
+        outputDirHandle = await window.showDirectoryPicker();
+        outputFolderStatus.textContent = `Saving to: ${outputDirHandle.name}`;
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          console.error(err);
+          outputFolderStatus.textContent = "Could not access that folder.";
+        }
+      }
+    });
+
+    function renderGeneratedGalleries() {
+      populateGallery(generatedGallery, generatedImages, { showUse: true });
+      populateGallery(pixelateGallery, generatedImages, { showUse: true });
+    }
+
+    function populateGallery(container, items, options = {}) {
+      container.innerHTML = "";
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "muted";
+        empty.textContent = "No images yet.";
+        container.appendChild(empty);
+        return;
+      }
+
+      items.forEach((item) => {
+        const card = document.createElement("div");
+        card.className = "generated-card";
+
+        const imgEl = document.createElement("img");
+        imgEl.src = item.src;
+        imgEl.alt = item.prompt;
+        card.appendChild(imgEl);
+
+        const promptText = document.createElement("div");
+        promptText.className = "muted";
+        promptText.textContent = truncate(item.prompt, 80);
+        card.appendChild(promptText);
+
+        const metaRow = document.createElement("div");
+        metaRow.className = "generated-card__meta";
+
+        const metaLeft = document.createElement("div");
+        metaLeft.innerHTML = `
+          <strong>${item.size}</strong><br />
+          <span class="muted">${item.resolution}${item.references ? ` · ${item.references} ref` : ""}</span>
+        `;
+        metaRow.appendChild(metaLeft);
+
+        if (options.showUse) {
+          const btn = document.createElement("button");
+          btn.className = "use-generated";
+          btn.textContent = "Use";
+          btn.addEventListener("click", () => {
+            setActiveTab("pixelate");
+            loadImageFromSource(item.src);
+          });
+          metaRow.appendChild(btn);
+        }
+
+        card.appendChild(metaRow);
+        container.appendChild(card);
+      });
+    }
+
+    function truncate(text, len) {
+      if (!text) return "";
+      return text.length > len ? `${text.slice(0, len - 1)}…` : text;
+    }
+
+    async function saveGeneratedImagesToFolder(sources) {
+      if (!outputDirHandle) return;
+      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+      await Promise.all(
+        sources.map(async (src, index) => {
+          const blob = await fetchImageBlob(src);
+          const filename = `generated-${timestamp}-${index + 1}.png`;
+          const fileHandle = await outputDirHandle.getFileHandle(filename, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+        })
+      );
+    }
+
+    async function fetchImageBlob(src) {
+      const response = await fetch(src, { mode: "cors" });
+      if (!response.ok) {
+        throw new Error("Failed to download generated image data.");
+      }
+      return response.blob();
+    }
+
+    function parseSize(value) {
+      const [w, h] = value.split("x").map((v) => parseInt(v, 10));
+      return { width: w || 512, height: h || 512 };
+    }
+
+    async function requestOpenRouterImages({ prompt, size, resolution, referenceFiles }) {
+      const referenceImages = await Promise.all(referenceFiles.map(fileToDataUrl));
+      const content = [{ type: "text", text: prompt }];
+      referenceImages.forEach((url) => {
+        content.push({
+          type: "image_url",
+          image_url: { url },
+        });
+      });
+
+      const imageConfig = buildImageConfig(size, resolution);
+      const payload = {
+        model: OPENROUTER_MODEL,
+        messages: [
+          {
+            role: "user",
+            content,
+          },
+        ],
+        modalities: ["image", "text"],
+      };
+
+      if (imageConfig) payload.image_config = imageConfig;
+
+      const referer = location.origin && location.origin !== "null" ? location.origin : "http://localhost";
+      const response = await fetch(OPENROUTER_ENDPOINT, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${openRouterKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": referer,
+          "X-Title": APP_TITLE,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await parseJsonSafe(response);
+      if (!response.ok) {
+        const message = data?.error?.message || data?.message || `OpenRouter error (${response.status}).`;
+        throw new Error(message);
+      }
+      if (data?.error?.message) {
+        throw new Error(data.error.message);
+      }
+
+      const images = (data?.choices || [])
+        .map((choice) => choice?.message?.images || [])
+        .flat();
+
+      const urls = images
+        .map((item) => item?.image_url?.url || item?.imageUrl?.url || item?.url)
+        .filter(Boolean);
+
+      if (urls.length) return urls;
+      return [];
+    }
+
+    function buildImageConfig(aspectRatio, imageSize) {
+      const imageConfig = {};
+      if (aspectRatio) imageConfig.aspect_ratio = aspectRatio;
+      if (imageSize) imageConfig.image_size = imageSize;
+      return Object.keys(imageConfig).length ? imageConfig : null;
+    }
+
+    function fileToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Failed to read reference image."));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function parseJsonSafe(response) {
+      try {
+        return await response.json();
+      } catch {
+        return null;
+      }
+    }
+
+    function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+      const words = text.split(/\s+/);
+      let line = "";
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n] + " ";
+        const metrics = ctx.measureText(testLine);
+        if (metrics.width > maxWidth && n > 0) {
+          ctx.fillText(line, x, y);
+          line = words[n] + " ";
+          y += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      ctx.fillText(line, x, y);
+    }
+
+    function delay(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function loadImageFromSource(src, revoke = false) {
+      const image = new Image();
+      image.crossOrigin = "anonymous";
+      image.onload = () => {
+        img = image;
+        if (revoke) URL.revokeObjectURL(src);
+        render();
+      };
+      image.onerror = () => {
+        if (revoke) URL.revokeObjectURL(src);
+        generateStatus.textContent = "Could not load the selected image.";
+      };
+      image.src = src;
+    }
+
+    openSettingsBtn.addEventListener("click", () => {
+      if (settingsModal.classList.contains("active")) {
+        closeSettings();
+      } else {
+        openSettings();
+      }
+    });
+    cancelSettingsBtn.addEventListener("click", () => closeSettings());
+    saveSettingsBtn.addEventListener("click", () => {
+      const raw = apiKeyInput.value.trim();
+      if (!raw) {
+        openRouterKey = "";
+        generateStatus.textContent = "API key cleared.";
+      } else {
+        openRouterKey = raw;
+        generateStatus.textContent = "API key set for this session.";
+      }
+      closeSettings();
+    });
+
+    settingsModal.addEventListener("click", (e) => {
+      if (e.target === settingsModal) closeSettings();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && settingsModal.classList.contains("active")) {
+        closeSettings();
+      }
+    });
+
+    function openSettings() {
+      settingsModal.classList.add("active");
+      settingsModal.setAttribute("aria-hidden", "false");
+      apiKeyInput.value = openRouterKey || "";
+      setTimeout(() => apiKeyInput.focus(), 50);
+    }
+
+    function closeSettings() {
+      settingsModal.classList.remove("active");
+      settingsModal.setAttribute("aria-hidden", "true");
+    }
+
+    renderGeneratedGalleries();
   </script>
 </body>
 </html>
